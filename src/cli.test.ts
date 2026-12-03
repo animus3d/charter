@@ -306,9 +306,8 @@ test('rent --referral refuses malformed, bad-checksum, and zero addresses before
       door,
       clock,
     );
-    assert.equal(r.code, 2, `expected exit 2 for ${JSON.stringify(bad)}`);
+    assert.equal(r.code, 1, `expected exit 1 for ${JSON.stringify(bad)}`);
     assert.match(r.err, /--referral must be a valid 0x address/);
-    assert.match(r.err, /^usage:/m);
     assert.deepEqual(door.calls, []);
     assert.deepEqual(door.built, []);
   }

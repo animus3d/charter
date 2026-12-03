@@ -277,7 +277,7 @@ async function rentCommand(rest: string[], env: Env, d: CliDeps): Promise<number
   const maxIntervals = positiveInt(values['max-intervals'], '--max-intervals');
   const referral = values.referral === undefined ? undefined : parseReferral(values.referral, []);
   if (referral === 'bad_referral') {
-    throw new UsageError('--referral must be a valid 0x address (mixed case must match its checksum, not the zero address)');
+    throw new Error('--referral must be a valid 0x address (mixed case must match its checksum, not the zero address)');
   }
   const cap = maxTick(env);
   const key = keyFrom(env);
