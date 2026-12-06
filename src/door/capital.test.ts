@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CapitalBook, capitalAtRisk } from './capital.js';
@@ -51,5 +51,20 @@ test('R10: a host whose deposits are mostly charged still gets a top-up, and the
   // Charged past what the book holds (a resync from chain) floors at 0.
   charged.set(a, 2_000_000n);
   assert.equal(atRisk(a), 0n);
+});
+
+test('deposited and withdrawn do not mutate in-memory state when persistence fails', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'capital-'));
+  const file = join(dir, 'capital.json');
+  const book = new CapitalBook(file);
+  book.deposited(A, 250_000n);
+  assert.equal(book.locked(A), 250_000n);
+
+  // Block the temp file path with a directory so saveWith() throws EISDIR.
+  mkdirSync(`${file}.tmp`);
+  assert.throws(() => book.deposited(A, 100_000n));
+  assert.equal(book.locked(A), 250_000n);
+  assert.throws(() => book.withdrawn(A, 50_000n));
+  assert.equal(book.locked(A), 250_000n);
 });
 
