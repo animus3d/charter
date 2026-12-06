@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseReferral, shareOf, ReferralStore, REFERRALS_FILE } from './referrals.js';
@@ -117,4 +117,31 @@ test('store: a missing file is empty; unparseable JSON throws', () => {
   assert.deepEqual(s.all(), []);
   writeFileSync(f, '{');
   assert.throws(() => new ReferralStore(f));
+});
+
+test('store: failed disk save leaves in-memory state unchanged', () => {
+  const f = file();
+  const s = new ReferralStore(f);
+  s.accrue(R, 1000n, 10);
+  s.bindHome('h1', R);
+
+  // Block saveWith by creating a directory at `${f}.tmp` so openSync throws EISDIR.
+  mkdirSync(`${f}.tmp`);
+
+  assert.throws(() => s.accrue(R, 500n, 20));
+  assert.equal(s.owed(R), 1000n);
+  assert.equal(s.get(R)?.hours, 1);
+
+  assert.throws(() => s.markPaid(R, 1000n, 'p1'));
+  assert.equal(s.owed(R), 1000n);
+  assert.equal(s.get(R)?.lastPayoutId, undefined);
+
+  assert.throws(() => s.hold(R, 'stuck'));
+  assert.equal(s.get(R)?.held, undefined);
+
+  assert.throws(() => s.bindHome('h2', R));
+  assert.equal(s.homeReferrer('h2'), undefined);
+
+  assert.throws(() => s.setHome('h1', undefined));
+  assert.equal(s.homeReferrer('h1'), R);
 });

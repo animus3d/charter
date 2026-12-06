@@ -66,13 +66,16 @@ export class ReferralStore {
 
   accrue(address: string, micro: bigint, at: number): void {
     const a = address.toLowerCase();
-    const r = this.referrers.get(a) ?? { earned: 0n, paid: 0n, hours: 0 };
+    const cur = this.referrers.get(a);
+    const r: ReferrerRecord = cur ? { ...cur } : { earned: 0n, paid: 0n, hours: 0 };
     if (r.earned === r.paid) delete r.owedSince;
     r.hours += 1;
     r.earned += micro;
     if (r.earned > r.paid && r.owedSince === undefined) r.owedSince = at;
+    const nextReferrers = new Map(this.referrers);
+    nextReferrers.set(a, r);
+    this.saveWith(nextReferrers, this.homes);
     this.referrers.set(a, r);
-    this.save();
   }
 
   get(address: string): ReferrerRecord | undefined {
@@ -100,28 +103,41 @@ export class ReferralStore {
    * One id is enough because an address with an open payout is held, so its payouts never overlap.
    */
   markPaid(address: string, micro: bigint, payoutId: string): void {
-    const r = this.referrers.get(address.toLowerCase());
-    if (!r || r.lastPayoutId === payoutId) return;
+    const a = address.toLowerCase();
+    const cur = this.referrers.get(a);
+    if (!cur || cur.lastPayoutId === payoutId) return;
+    const r: ReferrerRecord = { ...cur };
     r.paid += micro;
     r.lastPayoutId = payoutId;
     if (r.earned - r.paid <= 0n) delete r.owedSince;
-    this.save();
+    const nextReferrers = new Map(this.referrers);
+    nextReferrers.set(a, r);
+    this.saveWith(nextReferrers, this.homes);
+    this.referrers.set(a, r);
   }
 
   /** An address never seen gets a record with nothing earned, so an open payout to it is still held. */
   hold(address: string, reason: string): void {
     const a = address.toLowerCase();
-    const r = this.referrers.get(a) ?? { earned: 0n, paid: 0n, hours: 0 };
+    const cur = this.referrers.get(a);
+    const r: ReferrerRecord = cur ? { ...cur } : { earned: 0n, paid: 0n, hours: 0 };
     r.held = reason;
+    const nextReferrers = new Map(this.referrers);
+    nextReferrers.set(a, r);
+    this.saveWith(nextReferrers, this.homes);
     this.referrers.set(a, r);
-    this.save();
   }
 
   release(address: string): void {
-    const r = this.referrers.get(address.toLowerCase());
-    if (!r) return;
+    const a = address.toLowerCase();
+    const cur = this.referrers.get(a);
+    if (!cur) return;
+    const r: ReferrerRecord = { ...cur };
     delete r.held;
-    this.save();
+    const nextReferrers = new Map(this.referrers);
+    nextReferrers.set(a, r);
+    this.saveWith(nextReferrers, this.homes);
+    this.referrers.set(a, r);
   }
 
   homeReferrer(homeId: string): string | undefined {
@@ -131,21 +147,27 @@ export class ReferralStore {
   /** False, and nothing changes, when the home is already bound. */
   bindHome(homeId: string, address: string): boolean {
     if (this.homes.has(homeId)) return false;
-    this.homes.set(homeId, address.toLowerCase());
-    this.save();
+    const a = address.toLowerCase();
+    const nextHomes = new Map(this.homes);
+    nextHomes.set(homeId, a);
+    this.saveWith(this.referrers, nextHomes);
+    this.homes.set(homeId, a);
     return true;
   }
 
   /** Operator only: sets or replaces. */
   setHome(homeId: string, address: string | undefined): void {
+    const nextHomes = new Map(this.homes);
+    if (address === undefined) nextHomes.delete(homeId);
+    else nextHomes.set(homeId, address.toLowerCase());
+    this.saveWith(this.referrers, nextHomes);
     if (address === undefined) this.homes.delete(homeId);
     else this.homes.set(homeId, address.toLowerCase());
-    this.save();
   }
 
-  private save(): void {
+  private saveWith(referrersMap: ReadonlyMap<string, ReferrerRecord>, homesMap: ReadonlyMap<string, string>): void {
     const referrers: Record<string, StoredRecord> = {};
-    for (const [a, r] of this.referrers) {
+    for (const [a, r] of referrersMap) {
       const s: StoredRecord = { earned: r.earned.toString(), paid: r.paid.toString(), hours: r.hours };
       if (r.held !== undefined) s.held = r.held;
       if (r.owedSince !== undefined) s.owedSince = r.owedSince;
@@ -157,7 +179,7 @@ export class ReferralStore {
     // fsync before the rename: a payout counts on markPaid being on disk before its log line closes the intent.
     const fd = openSync(tmp, 'w', 0o600);
     try {
-      writeSync(fd, JSON.stringify({ referrers, homes: Object.fromEntries(this.homes) }));
+      writeSync(fd, JSON.stringify({ referrers, homes: Object.fromEntries(homesMap) }));
       fsyncSync(fd);
     } finally {
       closeSync(fd);
