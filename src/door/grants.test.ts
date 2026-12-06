@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BadMove, GrantStore, ownerView, publicView, validatePitch } from './grants.js';
@@ -219,4 +219,24 @@ test('homeIdOnGrant: true only while the fund has approved or is paying a grant 
   assert.equal(s.homeIdOnGrant(g.homeId), true);
   s.update(g.grantId, { state: 'completed' });
   assert.equal(s.homeIdOnGrant(g.homeId), false, 'over: a later lease on this home is its renter\'s own');
+});
+
+test('add and update do not mutate in-memory state when disk append fails', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'grants-fail-'));
+  const f1 = join(dir, 'grants.jsonl');
+  const s1 = new GrantStore(f1, () => 1_000);
+  mkdirSync(f1);
+  assert.throws(() => s1.add(pitch(good()), 'tok'));
+  assert.equal(s1.all().length, 0);
+
+  const dir2 = mkdtempSync(join(tmpdir(), 'grants-update-fail-'));
+  const f2 = join(dir2, 'grants.jsonl');
+  const s2 = new GrantStore(f2, () => 1_000);
+  const g = s2.add(pitch(good()), 'tok');
+  assert.equal(s2.get(g.grantId)?.state, 'queued');
+  unlinkSync(f2);
+  mkdirSync(f2);
+  assert.throws(() => s2.update(g.grantId, { state: 'approved_waiting' }));
+  assert.equal(s2.get(g.grantId)?.state, 'queued');
+  assert.equal(s2.homeIdGranted(g.homeId), false);
 });
