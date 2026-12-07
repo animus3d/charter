@@ -40,7 +40,7 @@ export function homeIdOf(normalized: string[]): string {
 }
 
 function isUrl(v: unknown): v is string {
-  if (typeof v !== 'string' || v.length > 2000 || v.includes(',')) return false;
+  if (typeof v !== 'string' || v.length > 2000 || v.includes(',') || /[\x00-\x1f\x7f]/.test(v)) return false;
   try {
     const u = new URL(v);
     return u.protocol === 'http:' || u.protocol === 'https:';
