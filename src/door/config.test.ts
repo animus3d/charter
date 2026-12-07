@@ -83,7 +83,17 @@ test('parseCdpKey: the JSON the CDP portal downloads, {id} or legacy {name}, wit
     id: 'organizations/o/apiKeys/k',
     secret: '-----BEGIN EC PRIVATE KEY-----\nx\n-----END EC PRIVATE KEY-----\n',
   });
-  for (const bad of ['not json SECRETVALUE', '{}', JSON.stringify({ id: 'k' }), JSON.stringify({ privateKey: 'SECRETVALUE' }), JSON.stringify({ id: '', privateKey: 'SECRETVALUE' })]) {
+  for (const bad of [
+    'not json SECRETVALUE',
+    '{}',
+    '[]',
+    'null',
+    JSON.stringify({ id: 'k' }),
+    JSON.stringify({ privateKey: 'SECRETVALUE' }),
+    JSON.stringify({ id: '', privateKey: 'SECRETVALUE' }),
+    JSON.stringify({ id: '   ', privateKey: 'SECRETVALUE' }),
+    JSON.stringify({ id: 'k', privateKey: ' \n\t ' }),
+  ]) {
     assert.throws(() => parseCdpKey(bad), (e: Error) => /CHARTER_CDP_KEY_FILE/.test(e.message) && !e.message.includes('SECRETVALUE'), bad);
   }
 });

@@ -76,9 +76,10 @@ export function parseCdpKey(fileText: string): { id: string; secret: string } {
   } catch {
     throw bad;
   }
-  const o = (j ?? {}) as { id?: unknown; name?: unknown; privateKey?: unknown };
+  if (typeof j !== 'object' || j === null || Array.isArray(j)) throw bad;
+  const o = j as { id?: unknown; name?: unknown; privateKey?: unknown };
   const id = typeof o.id === 'string' ? o.id : typeof o.name === 'string' ? o.name : '';
-  if (!id || typeof o.privateKey !== 'string' || !o.privateKey) throw bad;
+  if (!id.trim() || typeof o.privateKey !== 'string' || !o.privateKey.trim()) throw bad;
   return { id, secret: o.privateKey };
 }
 
