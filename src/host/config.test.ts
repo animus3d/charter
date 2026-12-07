@@ -74,7 +74,16 @@ test('loadConfig names what is missing or malformed', () => {
     assert.throws(() => loadConfig({ ...ENV, CHARTER_HOST_URL: bad }), /CHARTER_HOST_URL/, bad);
   }
   assert.throws(() => loadConfig({ ...ENV, CHARTER_HOST_PAY_TO: '0x123' }), /CHARTER_HOST_PAY_TO/);
-  assert.throws(() => loadConfig({ ...ENV, CHARTER_DOOR_URL: 'http://door.example' }), /CHARTER_DOOR_URL/);
+  for (const bad of [
+    'http://door.example',
+    'https://door.example bad',
+    'https://user:pass@door.example',
+    'https://door.example?x=1',
+    'https://door.example#frag',
+    'https://door.example:99999',
+  ]) {
+    assert.throws(() => loadConfig({ ...ENV, CHARTER_DOOR_URL: bad }), /CHARTER_DOOR_URL/, bad);
+  }
   assert.throws(() => loadConfig({ ...ENV, CHARTER_HOST_PORT: '70000' }), /CHARTER_HOST_PORT/);
   // F-I2: the concurrency cap is a positive integer.
   assert.throws(() => loadConfig({ ...ENV, CHARTER_MAX_LEASES: '0' }), /CHARTER_MAX_LEASES/);

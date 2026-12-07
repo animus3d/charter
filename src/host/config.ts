@@ -109,7 +109,16 @@ export function loadConfig(env: Record<string, string | undefined>): HostConfig 
   const port = num(env, 'CHARTER_HOST_PORT', 7401);
   if (port > 65535) throw new Error('CHARTER_HOST_PORT must be a port number');
   const doorUrl = (env.CHARTER_DOOR_URL?.trim() || DEFAULT_DOOR_URL).replace(/\/+$/, '');
-  if (!/^https:\/\/[^\s/]+/.test(doorUrl)) throw new Error('CHARTER_DOOR_URL must be an https:// URL');
+  let parsedDoorUrl: URL;
+  try {
+    if (/[\s\x00-\x1f\x7f]/.test(doorUrl)) throw new Error('whitespace');
+    parsedDoorUrl = new URL(doorUrl);
+  } catch {
+    throw new Error('CHARTER_DOOR_URL must be an https:// URL');
+  }
+  if (parsedDoorUrl.protocol !== 'https:' || !parsedDoorUrl.hostname || parsedDoorUrl.username || parsedDoorUrl.password || parsedDoorUrl.search || parsedDoorUrl.hash) {
+    throw new Error('CHARTER_DOOR_URL must be an https:// URL');
+  }
   const allowImages = need(env, 'CHARTER_ALLOW_IMAGES')
     .split(',')
     .map((s) => s.trim())
