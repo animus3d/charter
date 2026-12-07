@@ -79,7 +79,9 @@ test('loadConfig names what is missing or malformed', () => {
     'https://door.example bad',
     'https://user:pass@door.example',
     'https://door.example?x=1',
+    'https://door.example?',
     'https://door.example#frag',
+    'https://door.example#',
     'https://door.example:99999',
   ]) {
     assert.throws(() => loadConfig({ ...ENV, CHARTER_DOOR_URL: bad }), /CHARTER_DOOR_URL/, bad);

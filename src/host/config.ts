@@ -116,7 +116,7 @@ export function loadConfig(env: Record<string, string | undefined>): HostConfig 
   } catch {
     throw new Error('CHARTER_DOOR_URL must be an https:// URL');
   }
-  if (parsedDoorUrl.protocol !== 'https:' || !parsedDoorUrl.hostname || parsedDoorUrl.username || parsedDoorUrl.password || parsedDoorUrl.search || parsedDoorUrl.hash) {
+  if (doorUrl.includes('?') || doorUrl.includes('#') || parsedDoorUrl.protocol !== 'https:' || !parsedDoorUrl.hostname || parsedDoorUrl.username || parsedDoorUrl.password || parsedDoorUrl.search || parsedDoorUrl.hash) {
     throw new Error('CHARTER_DOOR_URL must be an https:// URL');
   }
   const allowImages = need(env, 'CHARTER_ALLOW_IMAGES')
