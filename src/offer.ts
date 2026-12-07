@@ -16,12 +16,12 @@ const MAX_URL_CHARS = 2048;
  */
 export const MAX_INTERVAL_SECONDS = 86_400;
 
-/** An http(s) URL of sane length. The door checks a host's URL further against its registry. */
+/** An http(s) URL of sane length without embedded credentials. The door checks a host's URL further against its registry. */
 function isHttpUrl(v: unknown): v is string {
   if (typeof v !== 'string' || v.length > MAX_URL_CHARS) return false;
   try {
     const u = new URL(v);
-    return u.protocol === 'http:' || u.protocol === 'https:';
+    return (u.protocol === 'http:' || u.protocol === 'https:') && !u.username && !u.password;
   } catch {
     return false;
   }

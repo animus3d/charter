@@ -49,9 +49,9 @@ test('the tick price must be above 0; an open or status price may be 0', () => {
   }
 });
 
-test('hostId is 64 lowercase hex, url an http(s) URL, payTo an address', () => {
+test('hostId is 64 lowercase hex, url an http(s) URL without userinfo, payTo an address', () => {
   for (const bad of ['AB'.repeat(32), 'ab'.repeat(31), undefined, 5]) assert.equal(offerFromJson(json({ hostId: bad })), null, String(bad));
-  for (const bad of ['ftp://x', 'not a url', `https://${'a'.repeat(2048)}.example`, undefined]) assert.equal(offerFromJson(json({ url: bad })), null, String(bad));
+  for (const bad of ['ftp://x', 'not a url', 'https://user:pass@host.example', 'https://user@host.example', `https://${'a'.repeat(2048)}.example`, undefined]) assert.equal(offerFromJson(json({ url: bad })), null, String(bad));
   for (const bad of ['0x123', '3'.repeat(40), undefined]) assert.equal(offerFromJson(json({ payTo: bad })), null, String(bad));
 });
 
