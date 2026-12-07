@@ -210,17 +210,28 @@ export class HostRegistry {
       return;
     }
     if (stamp === this.dropsSeen) return;
-    this.dropsSeen = stamp;
-    let changed = false;
+    const updates = new Map<string, number>();
     for (const line of readFileSync(dropsFile, 'utf8').split('\n')) {
       const [hostId, at] = line.split(' ');
       const r = hostId ? this.hosts.get(hostId) : undefined;
-      if (!r || !/^\d+$/.test(at ?? '') || Number(at) <= (r.operatorDroppedAt ?? -1)) continue;
-      r.state = 'dropped';
-      r.operatorDroppedAt = Number(at);
-      changed = true;
+      if (!r || !/^\d+$/.test(at ?? '')) continue;
+      const atNum = Number(at);
+      const current = updates.get(hostId) ?? r.operatorDroppedAt ?? -1;
+      if (atNum > current) updates.set(hostId, atNum);
     }
-    if (changed) this.save();
+    if (updates.size > 0) {
+      const nextHosts = [...this.hosts.values()].map((r) => {
+        const at = updates.get(r.hostId);
+        return at === undefined ? r : { ...r, state: 'dropped' as const, operatorDroppedAt: at };
+      });
+      this.save({ hosts: nextHosts, homes: Object.fromEntries(this.homes), firstProbes: this.firstProbes });
+      for (const [hostId, at] of updates) {
+        const r = this.hosts.get(hostId)!;
+        r.state = 'dropped';
+        r.operatorDroppedAt = at;
+      }
+    }
+    this.dropsSeen = stamp;
   }
 
   /**
@@ -380,8 +391,9 @@ export class HostRegistry {
     this.save();
   }
 
-  private save(): void {
-    const s: Stored = { hosts: [...this.hosts.values()], homes: Object.fromEntries(this.homes), firstProbes: this.firstProbes };
+  private save(
+    s: Stored = { hosts: [...this.hosts.values()], homes: Object.fromEntries(this.homes), firstProbes: this.firstProbes },
+  ): void {
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
     const tmp = `${this.file}.tmp`;
     writeFileSync(tmp, toJson(s), { mode: 0o600 });

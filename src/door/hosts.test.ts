@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -346,6 +346,30 @@ test('rankOffers: proven beats new; a tie on price breaks by hostId', () => {
   const b = withRecord(reg, 'b', 3, 0);
   const [lo, hi] = a < b ? [a, b] : [b, a];
   assert.deepEqual(rankOffers([offerOn(hi, 5000n), offerOn(lo, 5000n)], reg).map((o) => o.hostId), [lo, hi]);
+});
+
+test('refreshDrops leaves memory unchanged and retries after a save failure', () => {
+  const { reg, file } = registry();
+  const id = add(reg, 'drop-retry');
+  reg.probeResult(id, true, T0);
+  HostRegistry.drop(file, id, T0 + 1000);
+
+  // Force save() to fail with EISDIR on the temp file path.
+  const tmp = `${file}.tmp`;
+  mkdirSync(tmp);
+  assert.throws(() => reg.get(id));
+  // dropsSeen must not have advanced: a second call while the failure persists must still retry and throw.
+  assert.throws(() => reg.get(id));
+  const diskBefore = JSON.parse(readFileSync(file, 'utf8')) as { hosts: { hostId: string; state: string }[] };
+  assert.equal(diskBefore.hosts.find((h) => h.hostId === id)?.state, 'listed');
+
+  // Remove the blocker: the next read retries refreshDrops(), persists the drop, and updates memory.
+  rmSync(tmp, { recursive: true });
+  const afterRetry = reg.get(id);
+  assert.equal(afterRetry?.state, 'dropped');
+  assert.equal(afterRetry?.operatorDroppedAt, T0 + 1000);
+  const diskAfter = JSON.parse(readFileSync(file, 'utf8')) as { hosts: { hostId: string; state: string }[] };
+  assert.equal(diskAfter.hosts.find((h) => h.hostId === id)?.state, 'dropped');
 });
 
 test('rankOffers: only listed hosts appear, and a host waiting for funding is skipped', () => {
