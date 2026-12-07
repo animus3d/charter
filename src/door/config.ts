@@ -127,7 +127,7 @@ export function referralConfig(env: Record<string, string | undefined>): Referra
  * without that address the door cannot refuse the fund's own wallet as a referral.
  */
 export function checkReferralFund(cfg: ReferralConfig, fundOn: boolean, fundAddress: string | undefined): void {
-  if (cfg.bps > 0 && fundOn && !fundAddress?.trim()) {
-    throw new Error('CHARTER_FUND_ADDRESS is required when CHARTER_REFERRAL_BPS is above 0 and the grant fund is on (CHARTER_FUND_TOKEN_FILE)');
+  if (cfg.bps > 0 && fundOn && !/^0x[0-9a-fA-F]{40}$/.test(fundAddress?.trim() ?? '')) {
+    throw new Error('CHARTER_FUND_ADDRESS must be a 0x-prefixed 40-hex address when CHARTER_REFERRAL_BPS is above 0 and the grant fund is on (CHARTER_FUND_TOKEN_FILE)');
   }
 }

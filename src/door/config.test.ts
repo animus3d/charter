@@ -123,6 +123,8 @@ test('checkReferralFund refuses only a paying rate with the fund on and no CHART
   const off = referralConfig({});
   assert.throws(() => checkReferralFund(on, true, undefined), /CHARTER_FUND_ADDRESS/);
   assert.throws(() => checkReferralFund(on, true, ''), /CHARTER_FUND_ADDRESS/);
+  assert.throws(() => checkReferralFund(on, true, 'not-an-address'), /CHARTER_FUND_ADDRESS/);
+  assert.throws(() => checkReferralFund(on, true, '0x1234'), /CHARTER_FUND_ADDRESS/);
   assert.doesNotThrow(() => checkReferralFund(on, true, '0x' + 'ab'.repeat(20)));
   assert.doesNotThrow(() => checkReferralFund(on, false, undefined));
   assert.doesNotThrow(() => checkReferralFund(off, true, undefined));
