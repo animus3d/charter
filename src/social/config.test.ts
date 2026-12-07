@@ -71,6 +71,8 @@ test('SPEND_CAP_USD_DAY defaults to 2 and GEMINI_CALLS_CAP_DAY can be set', () =
 test('a bad number is reported, not defaulted', () => {
   assert.ok(parseSocialConfig({ ...good, SPEND_CAP_USD_DAY: 'lots' }, read).missing.includes('SPEND_CAP_USD_DAY must be a positive number'));
   assert.ok(parseSocialConfig({ ...good, GEMINI_CALLS_CAP_DAY: '0' }, read).missing.includes('GEMINI_CALLS_CAP_DAY must be a positive number'));
+  assert.ok(parseSocialConfig({ ...good, GEMINI_CALLS_CAP_DAY: '1.5' }, read).missing.includes('GEMINI_CALLS_CAP_DAY must be a positive integer'));
+  assert.ok(parseSocialConfig({ ...good, GEMINI_CALLS_CAP_DAY: '1e30' }, read).missing.includes('GEMINI_CALLS_CAP_DAY must be a positive integer'));
 });
 
 test('payer lists are lowercased, comma split and trimmed', () => {
