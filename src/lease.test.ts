@@ -59,6 +59,8 @@ test('leaseTickPrice keeps the price fixed at open through a rise, follows a cut
   assert.equal(leaseTickPrice({}, 11000n), 11000n);
   assert.equal(leaseTickPrice({ tickPrice: 'x' }, 11000n), 11000n);
   assert.equal(leaseTickPrice({ tickPrice: '-1' }, 11000n), 11000n);
+  assert.equal(leaseTickPrice({ tickPrice: '0' }, 11000n), 11000n);
+  assert.equal(leaseTickPrice({ tickPrice: '000' }, 11000n), 11000n);
 });
 
 test('onBooted moves to awaiting_first_tick and records bootedAt', () => {

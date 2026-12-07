@@ -47,6 +47,7 @@ export function newLease(id: string, offer: Offer, job: JobSpec, now: number, ho
 export function leaseTickPrice(l: Pick<Lease, 'tickPrice'>, current: Micro): Micro {
   if (l.tickPrice === undefined || !/^\d{1,15}$/.test(l.tickPrice)) return current;
   const fixed = BigInt(l.tickPrice);
+  if (fixed <= 0n) return current;
   return fixed < current ? fixed : current;
 }
 
