@@ -203,7 +203,7 @@ export class DoorLedger {
 
   open(o: { leaseId: string; offerId: string; createdAt: number; offer: OfferSnapshot; fee?: string; homeId?: string; image?: string; referral?: string }): void {
     const { referral, ...rest } = o;
-    this.leases.set(o.leaseId, {
+    const lease: DoorLease = {
       ...rest,
       ...(referral !== undefined ? { referral: referral.toLowerCase() } : {}),
       ticksPaidByRenter: 0,
@@ -212,8 +212,11 @@ export class DoorLedger {
       stopped: false,
       nextIndex: 0,
       hostReads: 0,
-    });
-    this.save();
+    };
+    const next = new Map(this.leases);
+    next.set(o.leaseId, lease);
+    this.save(next);
+    this.leases.set(o.leaseId, lease);
   }
 
   /** True when any lease of this home has ticksPaidByRenter > 0. */
@@ -274,6 +277,7 @@ export class DoorLedger {
       this.addDepositTimeoutSpend(amount, at);
       if (hostId) this.awaitingLapse.set(hostId, { leaseId, amount, at });
     }
+    let settledWho: string | undefined;
     this.update(leaseId, (l) => {
       l.losses += amount;
       l.lossKind = kind;
@@ -281,9 +285,10 @@ export class DoorLedger {
       const who = payer?.toLowerCase() ?? l.payer;
       if (who) {
         l.payer = who;
-        if (kind === 'settle_failed') this.lossPayers.set(who, at);
+        settledWho = who;
       }
     });
+    if (kind === 'settle_failed' && settledWho) this.lossPayers.set(settledWho, at);
   }
 
   /** True while the payer has a settle_failed loss under BLOCK_MS old that no unblock has cleared. */
@@ -335,11 +340,11 @@ export class DoorLedger {
   }
 
   private writeUnpaid(u: { day: string; micro: Micro }): void {
-    this.unpaid = u;
     mkdirSync(dirname(this.unpaidFile), { recursive: true, mode: 0o700 });
     const tmp = `${this.unpaidFile}.tmp`;
     writeFileSync(tmp, JSON.stringify({ day: u.day, micro: u.micro.toString() }), { mode: 0o600 });
     renameSync(tmp, this.unpaidFile);
+    this.unpaid = u;
   }
 
   /** A deposit was signed for this host: the one before it has landed or lapsed, so no later lapse is a timed-out tick's. */
@@ -374,10 +379,11 @@ export class DoorLedger {
 
   /** Counts a deposit timeout of this host in the UTC day of `at` and returns that day's count. Kept across a restart. */
   countDepositTimeout(hostId: string, at: number): number {
-    this.depositTimeoutDay(at);
-    const n = (this.depositTimeouts.hosts.get(hostId) ?? 0) + 1;
-    this.depositTimeouts.hosts.set(hostId, n);
-    this.saveDepositTimeouts();
+    const next = this.nextDepositTimeouts(at);
+    const n = (next.hosts.get(hostId) ?? 0) + 1;
+    next.hosts.set(hostId, n);
+    this.saveDepositTimeouts(next);
+    this.depositTimeouts = next;
     return n;
   }
 
@@ -387,20 +393,22 @@ export class DoorLedger {
   }
 
   private addDepositTimeoutSpend(amount: Micro, at: number): void {
-    this.depositTimeoutDay(at);
-    const micro = this.depositTimeouts.micro + amount;
-    this.depositTimeouts.micro = micro > 0n ? micro : 0n;
-    this.saveDepositTimeouts();
+    const next = this.nextDepositTimeouts(at);
+    const micro = next.micro + amount;
+    next.micro = micro > 0n ? micro : 0n;
+    this.saveDepositTimeouts(next);
+    this.depositTimeouts = next;
   }
 
-  /** Starts the deposit-timeout counts afresh when `at` is in a new UTC day. */
-  private depositTimeoutDay(at: number): void {
+  /** Candidate deposit-timeout state for `at` (fresh if `at` is in a new UTC day). */
+  private nextDepositTimeouts(at: number): { day: string; hosts: Map<string, number>; micro: Micro } {
     const day = utcDay(at);
-    if (this.depositTimeouts.day !== day) this.depositTimeouts = { day, hosts: new Map(), micro: 0n };
+    return this.depositTimeouts.day === day
+      ? { day, hosts: new Map(this.depositTimeouts.hosts), micro: this.depositTimeouts.micro }
+      : { day, hosts: new Map(), micro: 0n };
   }
 
-  private saveDepositTimeouts(): void {
-    const t = this.depositTimeouts;
+  private saveDepositTimeouts(t: { day: string; hosts: Map<string, number>; micro: Micro }): void {
     mkdirSync(dirname(this.depositTimeoutsFile), { recursive: true, mode: 0o700 });
     const tmp = `${this.depositTimeoutsFile}.tmp`;
     writeFileSync(tmp, JSON.stringify({ day: t.day, hosts: Object.fromEntries(t.hosts), micro: t.micro.toString() }), { mode: 0o600 });
@@ -416,13 +424,14 @@ export class DoorLedger {
   private addHostLoss(hostId: string, amount: Micro, at: number): void {
     if (amount <= 0n) return;
     const day = utcDay(at);
-    if (this.hostLoss.day !== day) this.hostLoss = { day, hosts: new Map() };
-    this.hostLoss.hosts.set(hostId, (this.hostLoss.hosts.get(hostId) ?? 0n) + amount);
-    const rows = Object.fromEntries([...this.hostLoss.hosts].map(([k, v]) => [k, v.toString()]));
+    const hosts = this.hostLoss.day === day ? new Map(this.hostLoss.hosts) : new Map<string, Micro>();
+    hosts.set(hostId, (hosts.get(hostId) ?? 0n) + amount);
+    const rows = Object.fromEntries([...hosts].map(([k, v]) => [k, v.toString()]));
     mkdirSync(dirname(this.hostLossFile), { recursive: true, mode: 0o700 });
     const tmp = `${this.hostLossFile}.tmp`;
     writeFileSync(tmp, JSON.stringify({ day, hosts: rows }), { mode: 0o600 });
     renameSync(tmp, this.hostLossFile);
+    this.hostLoss = { day, hosts };
   }
 
   /** One paid host status or output call for a free read. */
@@ -438,9 +447,9 @@ export class DoorLedger {
   /** Records the key of a payment that verified. Bounded: the oldest are forgotten past MAX_PAYMENTS. */
   addPayment(hash: string): void {
     if (this.payments.has(hash)) return;
-    this.payments.add(hash);
     mkdirSync(dirname(this.paymentsFile), { recursive: true, mode: 0o700 });
     appendFileSync(this.paymentsFile, `${hash}\n`, { mode: 0o600 });
+    this.payments.add(hash);
     this.paymentLines++;
     if (this.payments.size > this.maxPayments) this.payments.delete(this.payments.values().next().value!);
     if (this.paymentLines > this.maxPayments * 2) {
@@ -458,12 +467,16 @@ export class DoorLedger {
   private update(leaseId: string, fn: (l: DoorLease) => void): void {
     const l = this.leases.get(leaseId);
     if (!l) throw new Error(`no door lease ${leaseId}`);
-    fn(l);
-    this.save();
+    const nextLease = { ...l };
+    fn(nextLease);
+    const next = new Map(this.leases);
+    next.set(leaseId, nextLease);
+    this.save(next);
+    this.leases.set(leaseId, nextLease);
   }
 
-  private save(): void {
-    const rows: Stored[] = [...this.leases.values()].map((l) => ({ ...l, losses: l.losses.toString() }));
+  private save(leases: Map<string, DoorLease> = this.leases): void {
+    const rows: Stored[] = [...leases.values()].map((l) => ({ ...l, losses: l.losses.toString() }));
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
     const tmp = `${this.file}.tmp`;
     writeFileSync(tmp, JSON.stringify(rows, null, 2), { mode: 0o600 });
