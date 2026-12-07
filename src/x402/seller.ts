@@ -82,6 +82,7 @@ const UNITS_PER_USDC = 1_000_000n;
 
 /** Micro-USDC as the decimal string x402 prices take: 5000n is "0.005000". */
 export function microToUsdc(m: Micro): string {
+  if (m < 0n) throw new RangeError('microToUsdc requires a non-negative amount');
   return `${m / UNITS_PER_USDC}.${(m % UNITS_PER_USDC).toString().padStart(6, '0')}`;
 }
 

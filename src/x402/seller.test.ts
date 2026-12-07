@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Response } from 'express';
-import { settleTxOf } from './seller.js';
+import { microToUsdc, settleTxOf } from './seller.js';
 
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64');
 const res = (h: unknown) => ({ getHeader: () => h }) as unknown as Response;
@@ -19,4 +19,12 @@ test('settleTxOf ignores a failed or malformed response', () => {
   assert.equal(settleTxOf(res('not base64!')), undefined);
   assert.equal(settleTxOf(res(['a'])), undefined);
   assert.equal(settleTxOf(res(undefined)), undefined);
+});
+
+test('microToUsdc formats non-negative amounts and rejects negative amounts', () => {
+  assert.equal(microToUsdc(0n), '0.000000');
+  assert.equal(microToUsdc(5000n), '0.005000');
+  assert.equal(microToUsdc(1_234_567n), '1.234567');
+  assert.throws(() => microToUsdc(-1n), RangeError);
+  assert.throws(() => microToUsdc(-5000n), RangeError);
 });
