@@ -54,6 +54,7 @@ export async function reloadAnon(d: AnonDeps): Promise<void> {
   const text = raw.trim();
   if (!/^\d+$/.test(text)) throw new AnonError('no_pid', `pid file ${d.pidFile} holds no pid`);
   const pid = Number(text);
+  if (!Number.isSafeInteger(pid) || pid <= 0) throw new AnonError('no_pid', `pid file ${d.pidFile} holds invalid pid ${text}`);
   // A stale pid file may name a process that is no longer anon: never signal anything else.
   const comm = (await (d.readComm ?? procComm)(pid))?.trim();
   if (comm !== 'anon') throw new AnonError('no_pid', `pid ${pid} from ${d.pidFile} is ${comm === undefined ? 'not running' : `${comm}, not anon`}`);
@@ -91,10 +92,25 @@ export async function publishHiddenService(d: AnonDeps, homeId: string, port: nu
   }
 }
 
-/** Drops the service from anon but keeps the keys, so the onion address survives a re-publish. */
+/** Drops the service from anon but keeps the keys, so the onion address survives a re-publish. Idempotent: an already-absent conf sends no HUP. */
 export async function retireHiddenService(d: AnonDeps, homeId: string): Promise<void> {
-  await rm(join(d.hsDir, `${homeId}.conf`), { force: true });
-  await reloadAnon(d);
+  const path = join(d.hsDir, `${homeId}.conf`);
+  let prev: string;
+  try {
+    prev = await readFile(path, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw e;
+  }
+  await rm(path, { force: true });
+  try {
+    await reloadAnon(d);
+  } catch (e) {
+    // Roll back the conf so a subsequent retry still reloads anon instead of returning early.
+    const rollback = join(d.hsDir, `.${homeId}.conf.tmp-${randomBytes(6).toString('hex')}`);
+    await writeFile(rollback, prev).then(() => rename(rollback, path)).catch(() => undefined);
+    throw e;
+  }
 }
 
 /** The home's onion address once anon has published it; undefined before then. */

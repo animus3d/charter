@@ -68,7 +68,8 @@ test('retireHiddenService removes the conf, keeps the keys dir and HUPs', async 
   await assert.rejects(access(join(d.hsDir, 'h1.conf')));
   assert.equal(await readFile(key, 'utf8'), 'secret');
   assert.deepEqual(kills, [[4242, 'SIGHUP']]);
-  await retireHiddenService(d, 'h1'); // already gone: still fine
+  await retireHiddenService(d, 'h1'); // already gone: idempotent and sends no extra HUP
+  assert.deepEqual(kills, [[4242, 'SIGHUP']]);
 });
 
 test('onionHostname is undefined until anon writes it, then the trimmed address, and refuses junk', async () => {
@@ -128,4 +129,18 @@ test('publishHiddenService rolls back conf on reloadAnon failure so a retry stil
   await publishHiddenService(d, 'h1', 2202);
   assert.equal(kills.length, 2);
   assert.match(await readFile(join(d.hsDir, 'h1.conf'), 'utf8'), /127\.0\.0\.1:2202/);
+});
+
+test('retireHiddenService rolls back conf on reloadAnon failure so a retry still HUPs anon', async () => {
+  const { d, kills } = await setup();
+  await publishHiddenService(d, 'h1', 2201);
+  kills.length = 0;
+  await writeFile(d.pidFile, '0\n');
+  await assert.rejects(retireHiddenService(d, 'h1'), (e) => e instanceof AnonError && e.code === 'no_pid');
+  assert.deepEqual(kills, []);
+  assert.match(await readFile(join(d.hsDir, 'h1.conf'), 'utf8'), /127\.0\.0\.1:2201/);
+  await writeFile(d.pidFile, '4242\n');
+  await retireHiddenService(d, 'h1');
+  await assert.rejects(access(join(d.hsDir, 'h1.conf')));
+  assert.deepEqual(kills, [[4242, 'SIGHUP']]);
 });
