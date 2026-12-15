@@ -46,6 +46,10 @@ test('one answer is not a number, is NaN, or is Infinity: no answer', async () =
   }
   // two Infinity values would be equal; they must still be refused
   assert.ok('noAnswer' in (await solveChallenge(fake({ answer: Infinity }, { answer: Infinity }), 'w', 'c', TEXT)));
+  const overflow = '9'.repeat(400);
+  const mOverflow = fake({ answer: overflow }, { answer: overflow });
+  assert.deepEqual(await solveChallenge(mOverflow, 'w', 'c', TEXT), { noAnswer: 'an answer is not a number' });
+  assert.equal(mOverflow.calls.length, 1, 'stops before the second model call when the first answer is non-finite');
 });
 
 test('one model call throws: no answer, and it does not throw', async () => {
