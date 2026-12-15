@@ -105,6 +105,28 @@ type NewClaim = Pick<BountyClaim, 'payoutWallet' | 'leaseId' | 'report' | 'url' 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const TX = /^0x[0-9a-fA-F]{64}$/;
 const LEASE = /^[0-9a-f]{32}$/;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+const CLAIM_STATES = new Set<string>(['pending', 'paid', 'rejected']);
+
+function isStoredClaim(v: unknown): v is BountyClaim {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  const c = v as Record<string, unknown>;
+  if (typeof c.claimId !== 'string' || c.claimId.length === 0) return false;
+  if (typeof c.bountyId !== 'string' || bountyById(c.bountyId) === undefined) return false;
+  if (typeof c.state !== 'string' || !CLAIM_STATES.has(c.state)) return false;
+  if (typeof c.payoutWallet !== 'string' || !ADDRESS.test(c.payoutWallet)) return false;
+  if (typeof c.leaseId !== 'string' || !LEASE.test(c.leaseId)) return false;
+  if (typeof c.tokenHash !== 'string' || !SHA256_HEX.test(c.tokenHash)) return false;
+  if (typeof c.createdAt !== 'number' || !Number.isFinite(c.createdAt)) return false;
+  if (typeof c.updatedAt !== 'number' || !Number.isFinite(c.updatedAt)) return false;
+  if (c.state === 'paid' && (typeof c.payoutTx !== 'string' || !TX.test(c.payoutTx))) return false;
+  if (c.payoutTx !== undefined && (typeof c.payoutTx !== 'string' || !TX.test(c.payoutTx))) return false;
+  if (c.reason !== undefined && typeof c.reason !== 'string') return false;
+  if (c.report !== undefined && typeof c.report !== 'string') return false;
+  if (c.url !== undefined && typeof c.url !== 'string') return false;
+  if (c.txHash !== undefined && (typeof c.txHash !== 'string' || !TX.test(c.txHash))) return false;
+  return true;
+}
 
 /** False for a string holding a lone UTF-16 surrogate. */
 const wellFormed = (s: string): boolean => !/[\uD800-\uDFFF]/u.test(s);
@@ -188,7 +210,11 @@ export class BountyStore {
   }
 
   private load(): void {
-    if (!existsSync(this.file)) return;
+    if (!existsSync(this.file)) {
+      this.claims.clear();
+      this.readBytes = 0;
+      return;
+    }
     const size = statSync(this.file).size;
     if (size === this.readBytes) return;
     const text = readFileSync(this.file, 'utf8');
@@ -196,8 +222,8 @@ export class BountyStore {
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
       try {
-        const c = JSON.parse(line) as BountyClaim;
-        if (typeof c !== 'object' || c === null || typeof c.claimId !== 'string') continue;
+        const c: unknown = JSON.parse(line);
+        if (!isStoredClaim(c)) continue;
         this.claims.set(c.claimId, c); // the log appends; the last line for an id is its state
       } catch {
         // a torn line: skip it

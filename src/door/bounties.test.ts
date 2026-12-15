@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BOUNTIES, BountyStore, bountiesCommand, bountyById, validateClaim } from './bounties.js';
@@ -47,4 +47,37 @@ test('the store survives a reload, pays once per bounty, and the command marks p
   assert.equal(bountiesCommand(['show', a.claimId], env, () => 9, (m) => out.push(m)), 0);
   assert.equal(out.at(-1)!.includes('tokenHash'), false);
   assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, 4);
+});
+
+test('BountyStore.load ignores malformed JSONL lines so they cannot reopen a paid bounty or crash tokenOk/list', () => {
+  const d = dir();
+  const file = join(d, 'bounty-claims.jsonl');
+  const s = new BountyStore(file, () => 1_700_000_000_000);
+  const paid = s.add('paid-inference', { payoutWallet: PAYOUT, leaseId: LEASE, txHash: TX }, 'secret-tok');
+  s.markPaid(paid.claimId, '0x' + 'ab'.repeat(32));
+
+  // Append malformed records that are valid JSON with a string claimId:
+  // 1) partial overwrite for the paid claim (would clear state and reopen the bounty)
+  // 2) missing tokenHash & invalid createdAt (would crash tokenOk with TypeError and list with RangeError)
+  // 3) unknown bountyId & paid record missing payoutTx
+  appendFileSync(
+    file,
+    [
+      JSON.stringify({ claimId: paid.claimId }),
+      JSON.stringify({ claimId: 'corrupt-1', bountyId: 'rent-cold', state: 'pending', payoutWallet: PAYOUT, leaseId: LEASE }),
+      JSON.stringify({ claimId: 'corrupt-2', bountyId: 'no-such-bounty', state: 'pending', payoutWallet: PAYOUT, leaseId: LEASE, tokenHash: '0'.repeat(64), createdAt: 1, updatedAt: 1 }),
+      JSON.stringify({ claimId: 'corrupt-3', bountyId: 'rent-cold', state: 'paid', payoutWallet: PAYOUT, leaseId: LEASE, tokenHash: '0'.repeat(64), createdAt: 1, updatedAt: 1 }),
+    ].join('\n') + '\n',
+  );
+
+  const reloaded = new BountyStore(file, () => 1_700_000_000_001);
+  assert.equal(reloaded.all().length, 1);
+  assert.equal(reloaded.paidFor('paid-inference')?.claimId, paid.claimId);
+  assert.equal(reloaded.tokenOk(paid.claimId, 'secret-tok'), true);
+  assert.equal(reloaded.tokenOk('corrupt-1', 'anything'), false);
+
+  const out: string[] = [];
+  assert.equal(bountiesCommand(['list'], { CHARTER_DATA_DIR: d }, () => 1_700_000_000_001, (m) => out.push(m)), 0);
+  assert.equal(out.length, 1);
+  assert.match(out[0]!, new RegExp(`^${paid.claimId} paid-inference paid`));
 });
