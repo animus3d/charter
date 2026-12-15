@@ -104,6 +104,16 @@ test('a tick index ahead of the next one throws out_of_order', () => {
   );
 });
 
+test('negative, fractional, and non-finite tick indices throw out_of_order', () => {
+  for (const bad of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    assert.throws(
+      () => onTick(running(), bad, t0 + 7000, intervalMs),
+      (e: unknown) => e instanceof LeaseError && e.code === 'out_of_order',
+      `expected out_of_order for index ${String(bad)}`,
+    );
+  }
+});
+
 test('a running lease is due missed_tick once paidThrough plus grace has passed', () => {
   const l = running();
   const paidThrough = l.paidThrough!;
