@@ -14,6 +14,7 @@ export function parseSocks(url: string | undefined): { host: string; port: numbe
 export function connectRequest(host: string, port: number): Buffer {
   const h = Buffer.from(host, 'utf8');
   if (h.length < 1 || h.length > 255) throw new Error('host name length');
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('port out of range');
   return Buffer.concat([Buffer.from([5, 1, 0, 3, h.length]), h, Buffer.from([port >> 8, port & 255])]);
 }
 
@@ -30,14 +31,29 @@ export function socksPipe(proxy: { host: string; port: number }, host: string, p
     const s = connect(proxy.port, proxy.host);
     let stage: 'greet' | 'reply' | 'open' = 'greet';
     let buf = Buffer.alloc(0);
+    let onStdinData: ((c: Buffer) => void) | undefined;
+    let onStdinEnd: (() => void) | undefined;
+    const cleanup = (): void => {
+      if (onStdinData) {
+        process.stdin.off('data', onStdinData);
+        process.stdin.pause();
+      }
+      if (onStdinEnd) process.stdin.off('end', onStdinEnd);
+      onStdinData = undefined;
+      onStdinEnd = undefined;
+    };
     const fail = (m: string): void => {
       process.stderr.write(`charter-fit socks: ${m}\n`);
+      cleanup();
       s.destroy();
       resolve(1);
     };
     s.on('connect', () => s.write(Buffer.from([5, 1, 0])));
     s.on('error', (e) => fail(e.message));
-    s.on('close', () => resolve(stage === 'open' ? 0 : 1));
+    s.on('close', () => {
+      cleanup();
+      resolve(stage === 'open' ? 0 : 1);
+    });
     s.on('data', (d: Buffer) => {
       if (stage === 'open') return void process.stdout.write(d);
       buf = Buffer.concat([buf, d]);
@@ -46,7 +62,13 @@ export function socksPipe(proxy: { host: string; port: number }, host: string, p
         if (buf[0] !== 5 || buf[1] !== 0) return fail('the proxy refused the greeting');
         buf = buf.subarray(2);
         stage = 'reply';
-        s.write(connectRequest(host, port));
+        let req: Buffer;
+        try {
+          req = connectRequest(host, port);
+        } catch (e) {
+          return fail(e instanceof Error ? e.message : 'bad request');
+        }
+        s.write(req);
       }
       if (stage === 'reply') {
         let len: number | undefined;
@@ -56,12 +78,15 @@ export function socksPipe(proxy: { host: string; port: number }, host: string, p
           return fail(e instanceof Error ? e.message : 'bad reply');
         }
         if (len === undefined || buf.length < len) return;
+        if (buf[0] !== 5) return fail(`unexpected socks reply version (${buf[0]})`);
         if (buf[1] !== 0) return fail(`the proxy could not connect (code ${buf[1]})`);
         const rest = buf.subarray(len);
         stage = 'open';
         if (rest.length) process.stdout.write(rest);
-        process.stdin.on('data', (c: Buffer) => s.write(c));
-        process.stdin.on('end', () => s.end());
+        onStdinData = (c: Buffer): void => void s.write(c);
+        onStdinEnd = (): void => void s.end();
+        process.stdin.on('data', onStdinData);
+        process.stdin.on('end', onStdinEnd);
       }
     });
   });
